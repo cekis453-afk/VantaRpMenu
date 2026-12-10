@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
@@ -16,6 +17,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
@@ -27,8 +29,9 @@ class FloatingMenuService : Service() {
     private lateinit var bubbleParams: WindowManager.LayoutParams
     private lateinit var panelParams: WindowManager.LayoutParams
 
-    private val red = Color.rgb(255, 48, 48)
-    private val black = Color.rgb(10, 10, 10)
+    private val purple = Color.rgb(174, 105, 255)
+    private val bg = Color.rgb(13, 10, 22)
+    private val card = Color.rgb(30, 22, 43)
     private val overlayType get() = if (Build.VERSION.SDK_INT >= 26)
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else WindowManager.LayoutParams.TYPE_PHONE
@@ -46,102 +49,161 @@ class FloatingMenuService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel("vanta_overlay", "VANTA floating menu",
-                NotificationManager.IMPORTANCE_LOW)
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+            val channel = NotificationChannel(
+                "vanta_overlay", "VANTA X floating menu",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                .createNotificationChannel(channel)
         }
     }
 
     private fun buildNotification(): Notification {
         val builder = if (Build.VERSION.SDK_INT >= 26)
-            Notification.Builder(this, "vanta_overlay") else Notification.Builder(this)
-        return builder.setContentTitle("VANTA floating menu is active")
-            .setContentText("Tap the red V button to open or close the panel.")
+            Notification.Builder(this, "vanta_overlay")
+        else Notification.Builder(this)
+
+        return builder.setContentTitle("VANTA X is active")
+            .setContentText("Tap the V button to open or close the panel.")
             .setSmallIcon(android.R.drawable.ic_menu_view)
-            .setOngoing(true).build()
+            .setOngoing(true)
+            .build()
     }
 
     private fun params(width: Int, height: Int, gravity: Int = Gravity.TOP or Gravity.START) =
-        WindowManager.LayoutParams(width, height, overlayType,
+        WindowManager.LayoutParams(
+            width, height, overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT).apply {
+            PixelFormat.TRANSLUCENT
+        ).apply {
             this.gravity = gravity
-            x = 24
-            y = 180
+            x = dp(20)
+            y = dp(180)
+        }
+
+    private fun rounded(color: Int, stroke: Int = purple) =
+        GradientDrawable().apply {
+            setColor(color)
+            setStroke(dp(1), stroke)
+            cornerRadius = dp(13).toFloat()
         }
 
     private fun createBubble() {
         if (bubble != null) return
+
         val view = TextView(this).apply {
             text = "V"
-            textSize = 20f
+            textSize = 22f
+            setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setBackgroundColor(0xFF9D1717.toInt())
-            elevation = 12f
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF9C4DFF.toInt(), 0xFF4A1C78.toInt())
+            ).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(dp(2), 0xFFD6B5FF.toInt())
+            }
+            elevation = dp(8).toFloat()
             setOnClickListener { togglePanel() }
         }
-        bubbleParams = params(dp(54), dp(54))
+
+        bubbleParams = params(dp(56), dp(56))
         bubble = view
         wm.addView(view, bubbleParams)
         makeDraggable(view, bubbleParams)
     }
 
     private fun togglePanel() {
-        if (panel != null) {
-            removePanel()
-        } else {
-            showPanel()
-        }
+        if (panel != null) removePanel() else showPanel()
     }
 
     private fun showPanel() {
         val compact = Prefs.getCompact(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            setBackgroundColor(if (Prefs.getNight(this@FloatingMenuService)) 0xFF151515.toInt() else black)
-            elevation = 18f
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = rounded(bg, 0xFF9950F5.toInt())
+            elevation = dp(14).toFloat()
+            alpha = Prefs.getOpacity(this@FloatingMenuService) / 100f
         }
-        root.addView(text("VANTA RP MENU", 20, red))
-        root.addView(text("Standalone customization • v1.0.0", 11, 0xFFAAAAAA.toInt()))
-        root.addView(actionButton("CLOSE MENU") { removePanel() })
 
-        root.addView(text("VISUAL PREFERENCES", 13, red))
-        addToggle(root, "Night theme", Prefs.getNight(this)) {
-            Prefs.setNight(this, it); refreshPanel()
+        root.addView(text("V A N T A   X", 22, purple, true))
+        root.addView(text("CONTROL PANEL  •  v2.0", 10, 0xFFB9A7D0.toInt()))
+        root.addView(divider())
+
+        root.addView(section("VISUAL TOOLS"))
+        addToggle(root, "Screen crosshair", Prefs.getCrosshair(this)) {
+            Prefs.setCrosshair(this, it)
+            updateCrosshair()
         }
-        addToggle(root, "Crosshair overlay", Prefs.getCrosshair(this)) {
-            Prefs.setCrosshair(this, it); updateCrosshair(); refreshPanel()
+
+        root.addView(section("PANEL SETTINGS"))
+        addToggle(root, "Night appearance", Prefs.getNight(this)) {
+            Prefs.setNight(this, it)
+            refreshPanel()
         }
-        addToggle(root, "Compact panel", Prefs.getCompact(this)) {
-            Prefs.setCompact(this, it); refreshPanel()
+        addToggle(root, "Compact layout", compact) {
+            Prefs.setCompact(this, it)
+            refreshPanel()
         }
 
         if (!compact) {
-            root.addView(text("DISPLAY LABEL", 13, red))
+            root.addView(section("DISPLAY LABEL"))
             val values = listOf("30 FPS", "60 FPS", "90 FPS", "120 FPS")
             val seek = SeekBar(this).apply {
                 max = 3
-                progress = values.indexOf(Prefs.getFpsLabel(this@FloatingMenuService)).coerceAtLeast(0)
+                progress = values.indexOf(Prefs.getFpsLabel(this@FloatingMenuService))
+                    .coerceAtLeast(0)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
-                        if (fromUser) Prefs.setFpsLabel(this@FloatingMenuService, values[value])
+                    override fun onProgressChanged(
+                        bar: SeekBar?, value: Int, fromUser: Boolean
+                    ) {
+                        if (fromUser) {
+                            Prefs.setFpsLabel(this@FloatingMenuService, values[value])
+                        }
                     }
                     override fun onStartTrackingTouch(bar: SeekBar?) {}
                     override fun onStopTrackingTouch(bar: SeekBar?) {
-                        Toast.makeText(this@FloatingMenuService, "Label: ${Prefs.getFpsLabel(this@FloatingMenuService)}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            this@FloatingMenuService,
+                            "Label: ${Prefs.getFpsLabel(this@FloatingMenuService)}",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 })
             }
             root.addView(seek)
-            root.addView(text("Current label: ${Prefs.getFpsLabel(this)}", 12, Color.LTGRAY))
+            root.addView(text("Selected: ${Prefs.getFpsLabel(this)}", 11, Color.LTGRAY))
+
+            root.addView(section("PANEL OPACITY"))
+            val opacity = SeekBar(this).apply {
+                max = 60
+                progress = Prefs.getOpacity(this@FloatingMenuService) - 40
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(
+                        bar: SeekBar?, value: Int, fromUser: Boolean
+                    ) {
+                        if (fromUser) {
+                            Prefs.setOpacity(this@FloatingMenuService, value + 40)
+                            root.alpha = (value + 40) / 100f
+                        }
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }
+            root.addView(opacity)
             root.addView(actionButton("RESET LOCAL SETTINGS") {
-                Prefs.reset(this); refreshPanel()
+                Prefs.reset(this)
+                refreshPanel()
             })
         }
 
-        panelParams = params(dp(260), WindowManager.LayoutParams.WRAP_CONTENT)
+        root.addView(actionButton("CLOSE PANEL") { removePanel() })
+
+        val width = if (compact) dp(230) else dp(285)
+        panelParams = params(width, WindowManager.LayoutParams.WRAP_CONTENT)
         panelParams.x = dp(16)
         panelParams.y = dp(245)
         panel = root
@@ -155,16 +217,15 @@ class FloatingMenuService : Service() {
         updateCrosshair()
     }
 
-    // A passive visual overlay only: it does not send input to or read data from any game.
     private fun updateCrosshair() {
         if (Prefs.getCrosshair(this)) {
             if (crosshairView == null) {
                 val mark = TextView(this).apply {
                     text = "+"
-                    textSize = 28f
-                    setTextColor(0xCCFF4444.toInt())
+                    textSize = 30f
+                    setTextColor(0xFFD6B5FF.toInt())
                     gravity = Gravity.CENTER
-                    setShadowLayer(5f, 0f, 0f, Color.BLACK)
+                    setShadowLayer(6f, 0f, 0f, Color.BLACK)
                 }
                 val lp = WindowManager.LayoutParams(
                     dp(42), dp(42), overlayType,
@@ -173,28 +234,40 @@ class FloatingMenuService : Service() {
                         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT
                 ).apply { gravity = Gravity.CENTER }
+
                 crosshairView = mark
-                try { wm.addView(mark, lp) } catch (_: Exception) { crosshairView = null }
+                try {
+                    wm.addView(mark, lp)
+                } catch (_: Exception) {
+                    crosshairView = null
+                }
             }
         } else {
-            crosshairView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+            crosshairView?.let {
+                try { wm.removeView(it) } catch (_: Exception) {}
+            }
             crosshairView = null
         }
     }
 
-    private fun removePanel() {
-        panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
-        panel = null
-    }
-
-    private fun addToggle(parent: LinearLayout, title: String, checked: Boolean, changed: (Boolean) -> Unit) {
+    private fun addToggle(
+        parent: LinearLayout,
+        title: String,
+        checked: Boolean,
+        changed: (Boolean) -> Unit
+    ) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(5), 0, dp(5))
         }
-        row.addView(text(title, 14, Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
-        val toggle = android.widget.Switch(this).apply {
+
+        row.addView(
+            text(title, 13, Color.WHITE),
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+
+        val toggle = Switch(this).apply {
             isChecked = checked
             setOnCheckedChangeListener { _, value -> changed(value) }
         }
@@ -202,20 +275,44 @@ class FloatingMenuService : Service() {
         parent.addView(row)
     }
 
-    private fun actionButton(title: String, action: () -> Unit) = Button(this).apply {
-        text = title
-        textSize = 12f
-        isAllCaps = false
-        setTextColor(Color.WHITE)
-        setBackgroundColor(0xFF741919.toInt())
-        setOnClickListener { action() }
+    private fun actionButton(title: String, action: () -> Unit) =
+        Button(this).apply {
+            text = title
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = rounded(card)
+            setOnClickListener { action() }
+            val lp = LinearLayout.LayoutParams(-1, -2)
+            lp.setMargins(0, dp(5), 0, dp(5))
+            layoutParams = lp
+        }
+
+    private fun section(value: String) =
+        TextView(this).apply {
+            text = value
+            textSize = 10f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(purple)
+            setPadding(0, dp(10), 0, dp(4))
+        }
+
+    private fun divider() = View(this).apply {
+        setBackgroundColor(0xFF65418A.toInt())
+        layoutParams = LinearLayout.LayoutParams(-1, dp(1))
     }
 
-    private fun text(value: String, size: Int, color: Int) = TextView(this).apply {
+    private fun text(
+        value: String,
+        size: Int,
+        color: Int,
+        bold: Boolean = false
+    ) = TextView(this).apply {
         text = value
         textSize = size.toFloat()
         setTextColor(color)
-        setPadding(0, dp(5), 0, dp(5))
+        if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+        setPadding(0, dp(4), 0, dp(4))
     }
 
     private fun makeDraggable(view: View, lp: WindowManager.LayoutParams) {
@@ -223,11 +320,14 @@ class FloatingMenuService : Service() {
         var startY = 0
         var touchX = 0f
         var touchY = 0f
+
         view.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    startX = lp.x; startY = lp.y
-                    touchX = event.rawX; touchY = event.rawY
+                    startX = lp.x
+                    startY = lp.y
+                    touchX = event.rawX
+                    touchY = event.rawY
                     false
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -241,13 +341,25 @@ class FloatingMenuService : Service() {
         }
     }
 
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun removePanel() {
+        panel?.let {
+            try { wm.removeView(it) } catch (_: Exception) {}
+        }
+        panel = null
+    }
+
+    private fun dp(value: Int) =
+        (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
         removePanel()
-        bubble?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        bubble?.let {
+            try { wm.removeView(it) } catch (_: Exception) {}
+        }
         bubble = null
-        crosshairView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        crosshairView?.let {
+            try { wm.removeView(it) } catch (_: Exception) {}
+        }
         crosshairView = null
         super.onDestroy()
     }
